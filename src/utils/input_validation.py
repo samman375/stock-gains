@@ -15,10 +15,16 @@ def isValidDate(date):
     return date_pattern.match(date)
 
 def isValidExistingTicker(conn, ticker):
-    return checkIfTickerExists(conn, ticker)
+    cleanedTicker = ticker.strip().upper()
+    if not cleanedTicker:
+        return False
+    return checkIfTickerExists(conn, cleanedTicker)
 
 def isValidTicker(conn, ticker):
-    return isValidExistingTicker(conn, ticker) or isValidYfinanceTicker(ticker)
+    cleanedTicker = ticker.strip().upper()
+    if not cleanedTicker:
+        return False
+    return isValidExistingTicker(conn, cleanedTicker) or isValidYfinanceTicker(cleanedTicker)
 
 class BooleanValidator(Validator):
     def validate(self, document):
@@ -55,9 +61,11 @@ class ExistingTickerValidator(Validator):
         self.conn = conn
 
     def validate(self, document):
-        ticker = document.text
+        ticker = document.text.strip().upper()
+        if not ticker:
+            raise ValidationError(message='Ticker cannot be empty.', cursor_position=len(document.text))
         if not isValidExistingTicker(self.conn, ticker):
-            raise ValidationError(message='Ticker does not exist in database.', cursor_position=len(ticker))
+            raise ValidationError(message='Ticker does not exist in database.', cursor_position=len(document.text))
 
 class TickerValidator(Validator):
     """
@@ -67,9 +75,14 @@ class TickerValidator(Validator):
         self.conn = conn
 
     def validate(self, document):
-        ticker = document.text
+        ticker = document.text.strip().upper()
+        if not ticker:
+            raise ValidationError(message='Ticker cannot be empty.', cursor_position=len(document.text))
         if not isValidTicker(self.conn, ticker):
-            raise ValidationError(message='Invalid ticker provided.', cursor_position=len(ticker))
+            raise ValidationError(
+                message=f"Invalid ticker '{ticker}'. Please enter a valid ticker symbol.",
+                cursor_position=len(document.text)
+            )
 
 class SettingBooleanValidator(Validator):
     """
@@ -101,11 +114,16 @@ class ActivePositionTickerValidator(Validator):
     Validates that the ticker entered is in the list of available tickers with active positions
     """
     def __init__(self, available_tickers):
-        self.available_tickers = available_tickers
+        self.available_tickers = [t.upper() for t in available_tickers]
 
     def validate(self, document):
         ticker = document.text.upper().strip()
-        if ticker and ticker not in self.available_tickers:
+        if not ticker:
+            raise ValidationError(
+                message='Ticker cannot be empty.',
+                cursor_position=len(document.text)
+            )
+        if ticker not in self.available_tickers:
             raise ValidationError(
                 message=f'Ticker must be one of: {", ".join(self.available_tickers)}',
                 cursor_position=len(document.text)

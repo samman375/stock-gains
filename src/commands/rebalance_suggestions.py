@@ -152,6 +152,9 @@ def rebalanceSuggestions(conn, key_bindings):
 
         bucketValue = 0
         for ticker in bucketInfo['tickers']:
+            if ticker not in allLiveTickerData or allLiveTickerData[ticker]['price'] is None:
+                print(f"Warning: Skipping ticker '{ticker}' in rebalance calculation due to unavailable market data.")
+                continue
             volume = getCurrentPortfolioTickerData(conn, ticker)['volume']
             bucketValue += round(allLiveTickerData[ticker]['price'] * volume, 2)
 
@@ -159,6 +162,10 @@ def rebalanceSuggestions(conn, key_bindings):
         totalValue += bucketValue
         bucketName = '+'.join(bucketInfo['tickers'])
         buckets[bucketName] = bucketInfo
+
+    if totalValue <= 0:
+        print("Unable to calculate rebalance suggestions without valid market data for current positions.")
+        return
 
     highestPercDiff = 0
     highestBucket = ""
@@ -177,10 +184,17 @@ def rebalanceSuggestions(conn, key_bindings):
 
     for ticker in allLiveTickerData:
         price = allLiveTickerData[ticker]['price']
-        prcFromFiftyTwoWkHigh = round(((price - allLiveTickerData[ticker]['fiftyTwoWkHigh']) / allLiveTickerData[ticker]['fiftyTwoWkHigh']) * 100, 2)
-        prcFromFiftyTwoWkLow = round(((price - allLiveTickerData[ticker]['fiftyTwoWkLow']) / allLiveTickerData[ticker]['fiftyTwoWkLow']) * 100, 2)
-        prcFromFiftyDayAvg = round(((price - allLiveTickerData[ticker]['fiftyDayAvg']) / allLiveTickerData[ticker]['fiftyDayAvg']) * 100, 2)
-        prcFromTwoHundredDayAvg = round(((price - allLiveTickerData[ticker]['twoHundredDayAvg']) / allLiveTickerData[ticker]['twoHundredDayAvg']) * 100, 2)
+        if price is None:
+            continue
+        fiftyTwoWkHigh = allLiveTickerData[ticker]['fiftyTwoWkHigh']
+        fiftyTwoWkLow = allLiveTickerData[ticker]['fiftyTwoWkLow']
+        fiftyDayAvg = allLiveTickerData[ticker]['fiftyDayAvg']
+        twoHundredDayAvg = allLiveTickerData[ticker]['twoHundredDayAvg']
+
+        prcFromFiftyTwoWkHigh = round(((price - fiftyTwoWkHigh) / fiftyTwoWkHigh) * 100, 2) if fiftyTwoWkHigh else None
+        prcFromFiftyTwoWkLow = round(((price - fiftyTwoWkLow) / fiftyTwoWkLow) * 100, 2) if fiftyTwoWkLow else None
+        prcFromFiftyDayAvg = round(((price - fiftyDayAvg) / fiftyDayAvg) * 100, 2) if fiftyDayAvg else None
+        prcFromTwoHundredDayAvg = round(((price - twoHundredDayAvg) / twoHundredDayAvg) * 100, 2) if twoHundredDayAvg else None
 
         valuationsDfRows.append([
             ticker,

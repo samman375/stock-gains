@@ -1,23 +1,54 @@
 import json
+import logging
 import yfinance as yf
 
 from utils.yfinance_utils import makeTickerString
 from db.crud import getSetting
 from utils.constants.defaults import getDefaultSetting
 
-def isValidYfinanceTicker(ticker:str):
+def _isPositiveNumber(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+
+def hasValidTickerData(tickerInfo):
+    """
+    Checks whether a yfinance info dictionary contains valid market data for a ticker.
+
+    Params:
+    - tickerInfo: object with ticker information from yfinance
+    """
+    if not isinstance(tickerInfo, dict) or not tickerInfo:
+        return False
+
+    hasPrice = getTickerPrice(tickerInfo) is not None
+    hasIdentity = any(
+        tickerInfo.get(field) for field in ('quoteType', 'longName', 'shortName', 'symbol')
+    )
+    return hasPrice and hasIdentity
+
+def isValidYfinanceTicker(ticker: str):
     """
     Check if ticker is valid in yfinance
 
     Params:
     - ticker: ticker to check
     """
-    try:
-        yf.Ticker(ticker)
-        print("checking ticker: ", ticker)
-        return True
-    except:
+    if not isinstance(ticker, str):
         return False
+
+    cleanedTicker = ticker.strip().upper()
+    if not cleanedTicker or any(ch.isspace() for ch in cleanedTicker):
+        return False
+
+    yfLogger = logging.getLogger('yfinance')
+    previousLevel = yfLogger.level
+    yfLogger.setLevel(logging.CRITICAL)
+    try:
+        tickerInfo = yf.Ticker(cleanedTicker).info
+        return hasValidTickerData(tickerInfo)
+    except Exception:
+        return False
+    finally:
+        yfLogger.setLevel(previousLevel)
 
 def getTickerPrice(tickerInfo):
     """
@@ -26,15 +57,14 @@ def getTickerPrice(tickerInfo):
     Params:
     - tickerInfo: object with ticker information from yfinance
     """
-    ask = tickerInfo.get('ask', None)
-    previousClose = tickerInfo.get('previousClose', None)
-    
-    if ask is not None and ask > 0:
-        return ask
-    elif previousClose is not None and previousClose > 0:
-        return previousClose
-    else:
+    if not isinstance(tickerInfo, dict):
         return None
+
+    for field in ('ask', 'previousClose', 'regularMarketPrice', 'regularMarketPreviousClose'):
+        value = tickerInfo.get(field, None)
+        if _isPositiveNumber(value):
+            return value
+    return None
     
 def getBeta(tickerInfo):
     """
@@ -67,42 +97,64 @@ def getYfinanceTickerData(conn, tickers):
     """
     debug = getSetting(conn, 'debug_mode', getDefaultSetting('debug_mode')).lower() == 'true'
     
-    tickers = makeTickerString(conn, tickers)
-    tickerData = yf.Tickers(tickers)
+    tickersStr = makeTickerString(conn, tickers)
+    if not tickersStr:
+        return {}
+
+    try:
+        tickerData = yf.Tickers(tickersStr)
+    except Exception as e:
+        print(f"Error: Failed to fetch ticker data from Yahoo Finance: {e}")
+        return {}
+
     data = {}
-    for ticker in tickers.split():
+    for ticker in tickersStr.split():
+        tickerObj = tickerData.tickers.get(ticker) or tickerData.tickers.get(ticker.upper())
+        if tickerObj is None:
+            print(f"Warning: Could not find ticker '{ticker}' in Yahoo Finance response. Skipping.")
+            continue
+
+        try:
+            tickerInfo = tickerObj.info
+        except Exception as e:
+            print(f"Warning: Failed to fetch data for ticker '{ticker}': {e}. Skipping.")
+            continue
+
         if debug:
-            print(json.dumps(tickerData.tickers[ticker].info, indent=2, sort_keys=True))
+            print(json.dumps(tickerInfo, indent=2, sort_keys=True))
+
+        if not hasValidTickerData(tickerInfo):
+            print(f"Warning: Invalid or unavailable ticker '{ticker}'. Skipping.")
+            continue
 
         data[ticker] = {
             'ticker': ticker,
-            'price': getTickerPrice(tickerData.tickers[ticker].info),
-            'fullName': tickerData.tickers[ticker].info.get('longName', None),
-            'shortName': tickerData.tickers[ticker].info.get('shortName', None),
-            'currency': tickerData.tickers[ticker].info.get('currency', None),
-            'fullExchangeName': tickerData.tickers[ticker].info.get('fullExchangeName', None),
-            'quoteType': tickerData.tickers[ticker].info.get('quoteType', None),
-            'marketState': tickerData.tickers[ticker].info.get('marketState', None),
-            'yield': tickerData.tickers[ticker].info.get('yield', 0),
-            'quoteType': tickerData.tickers[ticker].info.get('quoteType', None),
-            'peRatio': tickerData.tickers[ticker].info.get('trailingPE', None),
-            'priceToBook': tickerData.tickers[ticker].info.get('priceToBook', None),
-            'eps': tickerData.tickers[ticker].info.get('epsTrailingTwelveMonths', None),
-            'volume': tickerData.tickers[ticker].info.get('volume', None),
-            'beta': getBeta(tickerData.tickers[ticker].info),
-            'ytdReturn': tickerData.tickers[ticker].info.get('ytdReturn', None),
-            'threeYrReturn': tickerData.tickers[ticker].info.get('threeYearAverageReturn', None),
-            'fiveYrReturn': tickerData.tickers[ticker].info.get('fiveYearAverageReturn', None),
-            'fiftyTwoWkLow': tickerData.tickers[ticker].info.get('fiftyTwoWeekLow', None),
-            'fiftyTwoWkHigh': tickerData.tickers[ticker].info.get('fiftyTwoWeekHigh', None),
-            'fiftyDayAvg': tickerData.tickers[ticker].info.get('fiftyDayAverage', None),
-            'regularMarketPrice': tickerData.tickers[ticker].info.get('regularMarketPrice', None),
-            'regularMarketPreviousClose': tickerData.tickers[ticker].info.get('regularMarketPreviousClose', None),
-            'twoHundredDayAvg': tickerData.tickers[ticker].info.get('twoHundredDayAverage', None),
-            'fiftyTwoWeekChangePercent': tickerData.tickers[ticker].info.get('fiftyTwoWeekChangePercent', None),
-            'fiftyTwoWeekLowChangePercent': tickerData.tickers[ticker].info.get('fiftyTwoWeekLowChangePercent', None),
-            'fiftyTwoWeekHighChangePercent': tickerData.tickers[ticker].info.get('fiftyTwoWeekHighChangePercent', None),
-            'twoHundredDayAverageChangePercent': tickerData.tickers[ticker].info.get('twoHundredDayAverageChangePercent', None)
+            'price': getTickerPrice(tickerInfo),
+            'fullName': tickerInfo.get('longName', None),
+            'shortName': tickerInfo.get('shortName', None),
+            'currency': tickerInfo.get('currency', None),
+            'fullExchangeName': tickerInfo.get('fullExchangeName', None),
+            'quoteType': tickerInfo.get('quoteType', None),
+            'marketState': tickerInfo.get('marketState', None),
+            'yield': tickerInfo.get('yield', 0),
+            'peRatio': tickerInfo.get('trailingPE', None),
+            'priceToBook': tickerInfo.get('priceToBook', None),
+            'eps': tickerInfo.get('epsTrailingTwelveMonths', None),
+            'volume': tickerInfo.get('volume', None),
+            'beta': getBeta(tickerInfo),
+            'ytdReturn': tickerInfo.get('ytdReturn', None),
+            'threeYrReturn': tickerInfo.get('threeYearAverageReturn', None),
+            'fiveYrReturn': tickerInfo.get('fiveYearAverageReturn', None),
+            'fiftyTwoWkLow': tickerInfo.get('fiftyTwoWeekLow', None),
+            'fiftyTwoWkHigh': tickerInfo.get('fiftyTwoWeekHigh', None),
+            'fiftyDayAvg': tickerInfo.get('fiftyDayAverage', None),
+            'regularMarketPrice': tickerInfo.get('regularMarketPrice', None),
+            'regularMarketPreviousClose': tickerInfo.get('regularMarketPreviousClose', None),
+            'twoHundredDayAvg': tickerInfo.get('twoHundredDayAverage', None),
+            'fiftyTwoWeekChangePercent': tickerInfo.get('fiftyTwoWeekChangePercent', None),
+            'fiftyTwoWeekLowChangePercent': tickerInfo.get('fiftyTwoWeekLowChangePercent', None),
+            'fiftyTwoWeekHighChangePercent': tickerInfo.get('fiftyTwoWeekHighChangePercent', None),
+            'twoHundredDayAverageChangePercent': tickerInfo.get('twoHundredDayAverageChangePercent', None)
         }
 
     return data

@@ -84,12 +84,9 @@ def portfolioValue(conn, fullOutput=False):
         netPercGain = round((totalNetGain / totalCost) * 100, 2)
 
     # Sort data rows by Value column before adding totals and sold rows
-    if fullOutput:
-        df = pd.DataFrame(outputDfRows, columns=OUTPUT_COLUMNS_FULL)
-        df = df.sort_values(by='Value', ascending=False, key=lambda x: x.str.replace('$', '').str.replace(',', '').astype(float))
-        outputDfRows = df.values.tolist()
-    else:
-        df = pd.DataFrame(outputDfRows, columns=OUTPUT_COLUMNS_MIN)
+    if outputDfRows:
+        columns = OUTPUT_COLUMNS_FULL if fullOutput else OUTPUT_COLUMNS_MIN
+        df = pd.DataFrame(outputDfRows, columns=columns)
         df = df.sort_values(by='Value', ascending=False, key=lambda x: x.str.replace('$', '').str.replace(',', '').astype(float))
         outputDfRows = df.values.tolist()
 

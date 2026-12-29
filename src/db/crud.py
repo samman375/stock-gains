@@ -38,18 +38,20 @@ def getDistinctTickersWithPositions(conn):
         print(f"Database error: {e}")
         return []
 
-def checkIfTickerExists(cur, ticker):
+def checkIfTickerExists(conn, ticker):
     """
     Checks if a ticker exists in the current_portfolio table.
 
     params:
-    - conn: db connection cursor
+    - conn: db connection
     - ticker: ticker to check
     """
     try:
-        cur.execute(q.tickerExistsQuery(), (ticker,))
-        result = cur.fetchone()
-        return result[0] if result is not None else False
+        with conn:
+            with conn.cursor() as cur:
+                cur.execute(q.tickerExistsQuery(), (ticker,))
+                result = cur.fetchone()
+                return result[0] if result is not None else False
 
     except psycopg2.Error as e:
         print(f"Database error: {e}")

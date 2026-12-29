@@ -14,7 +14,15 @@ def dividend(conn, key_bindings):
             print("No tickers with active positions found in portfolio.")
             return
         tickerCompleter = WordCompleter(availableTickers, ignore_case=True)
-        ticker = prompt('Ticker: ', completer=tickerCompleter, complete_while_typing=True, complete_in_thread=True, validator=v.ActivePositionTickerValidator(availableTickers), key_bindings=key_bindings).upper()
+        ticker = prompt(
+            'Ticker: ',
+            completer=tickerCompleter,
+            complete_while_typing=True,
+            complete_in_thread=True,
+            validator=v.ActivePositionTickerValidator(availableTickers),
+            validate_while_typing=False,
+            key_bindings=key_bindings
+        ).strip().upper()
         value = float(prompt('Total Value: $', validator=v.NonNegativeFloatValidator(), key_bindings=key_bindings))
         date = prompt('Date (YYYY-MM-DD): ', validator=v.DateValidator(), key_bindings=key_bindings)
 
